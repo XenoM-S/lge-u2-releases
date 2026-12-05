@@ -26,4 +26,11 @@
 <!-- TI OMAP4 repos collide with the device tree's own DOMX/ion/EDID modules -->
   <remove-project name="LineageOS/android_hardware_ti_omap4" />
   <remove-project name="LineageOS/android_hardware_ti_omap4xxx" />
+  
+<!-- Replace libhardware_legacy with own fork -->
+  <remove-project name="LineageOS/android_hardware_libhardware_legacy" />
+  <remote name="xms" fetch="https://github.com/" />
+  <project path="hardware/libhardware_legacy"
+           name="XenoM-S/android_hardware_libhardware_legacy"
+           remote="xms" revision="cm-12.1" />
 </manifest>
