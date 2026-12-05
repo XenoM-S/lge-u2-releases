@@ -1,0 +1,77 @@
+u2 phase 0.7 (2026-11-26): ship libcorkscrew.so for the cm-11.0-era gralloc blob
+=================================================================================
+
+Repo/branch : device/lge/u2-common (cm-11.0-carried tree) on top of the cm-12.1 port
+First built : test #4 build (after the phase 0.6 build)
+Rationale   : docs/PHASE0_BOOT_TEST.md, "Test #3" + "Phase 0.7" sections
+
+Problem
+-------
+Android 5.0 removed /system/lib/libcorkscrew.so (the KitKat backtrace library;
+its job moved to libbacktrace). The u2 gralloc HAL is a cm-11.0-era prebuilt
+blob (/vendor/lib/hw/gralloc.omap4.so) whose ELF header still carries
+DT_NEEDED libcorkscrew.so, so the 5.1 dynamic linker refuses the dlopen and
+every boot ends in a SurfaceFlinger SIGABRT crash loop (test #3: 196 restarts
+in 16 minutes):
+
+    E HAL     : load: module=/vendor/lib/hw/gralloc.omap4.so
+    E HAL     : dlopen failed: library "libcorkscrew.so" not found
+    E SurfaceFlinger: gralloc module not found
+    E ti_hwc  : Composer HAL failed to load compatible Graphics HAL
+    E SurfaceFlinger: ERROR: failed to open framebuffer (Invalid argument), aborting
+
+Fix
+---
+Ship the KitKat library from the cm-11.0 build (tag cm-11.0-20261117). It is
+only used by the blob's own internal backtrace path; no framework code calls
+into it. Standard fix on 5.x ports of KK-era vendor blobs.
+
+This patch is APPEND-STYLE, not a hunk diff: a binary cannot ride a text
+patch, and common.mk content drifts, so the makefile change below is applied
+by appending the block to the end of the file (or `cat block >> common.mk`).
+
+Step 1 — library into the tree, WITH a dependency preflight
+-----------------------------------------------------------
+KK-era blobs can drag more removed libraries; check before flashing instead
+of whack-a-mole:
+
+    SRC=/home/mtoorn/android/lineage/out/target/product/p760/system/lib   # cm-11.0 out dir
+    DST=/mnt/builds/lineage-12/device/lge/u2-common/prebuilt
+    SYS=/mnt/builds/lineage-12/out/target/product/p760/system
+    mkdir -p "$DST"; cp "$SRC/libcorkscrew.so" "$DST/"
+    for lib in $(readelf -d "$SRC/libcorkscrew.so" | sed -n 's/.*Shared library: \[\([^]]*\)\]/\1/p'); do
+      [ -e "$SYS/lib/$lib" ] || [ -e "$SYS/vendor/lib/$lib" ] || { echo "also shipping: $lib"; cp "$SRC/$lib" "$DST/"; }
+    done
+    # sweep the blob itself for further removed deps:
+    find device/lge vendor/lge -name 'gralloc.omap4.so' \
+      -exec readelf -d {} \; | sed -n 's/.*Shared library: \[\([^]]*\)\]/\1/p'
+
+Every name the last command prints must exist in the 12.1 system tree
+(system/lib or system/vendor/lib) once the new libs are added; extend the
+PRODUCT_COPY_FILES list for any that are not, and copy those into prebuilt/
+as well.
+
+Step 2 — append to device/lge/u2-common/common.mk
+---------------------------------------------------
+--- a/device/lge/u2-common/common.mk   (append at end of file)
++++ b/device/lge/u2-common/common.mk
++
++# Phase 0.7 (2026-11-26): /vendor/lib/hw/gralloc.omap4.so (cm-11.0-era TI/LGE
++# blob) has DT_NEEDED libcorkscrew.so; Android 5.0 removed the library
++# (replaced by libbacktrace), so hw_get_module() fails and SurfaceFlinger
++# aborts in a crash loop (docs/PHASE0_BOOT_TEST.md, test #3). Ship the
++# cm-11.0 (KitKat) library. Drop once gralloc is rebuilt for 5.x.
++PRODUCT_COPY_FILES += \
++    device/lge/u2-common/prebuilt/libcorkscrew.so:system/lib/libcorkscrew.so
+
+Notes
+-----
+- If the tree keeps its blobs elsewhere (locate with
+  `find device/lge vendor/lge -name gralloc.omap4.so`), drop the .so next to
+  them and adjust the source path. /system/lib is chosen for cm-11 parity;
+  the 5.1 linker resolves HAL DT_NEEDED from both /system/lib and /vendor/lib
+  (observed in the boot2 log: gralloc's own /vendor/lib dependency
+  libpvr2d_SGX540_120.so resolves fine).
+- Device-side equivalent (no rebuild) for validating the fix today:
+  adb root && adb remount && adb push .../libcorkscrew.so /system/lib/ && adb reboot
+  The push survives reboots but vanishes on the next zip flash.

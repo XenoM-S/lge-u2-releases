@@ -1,0 +1,89 @@
+diff --git a/vibrator/vibrator.c b/vibrator/vibrator.c
+index f946ce1..48352f4 100644
+--- a/vibrator/vibrator.c
++++ b/vibrator/vibrator.c
+@@ -13,6 +13,22 @@
+  * See the License for the specific language governing permissions and
+  * limitations under the License.
+  */
++
++/* LG Optimus u2 (P760/P765/P768/P769) ImmVibe haptics backend.
++ *
++ * The u2 OMAP4 kernel ships LG's haptics driver (tspdrv) exposed at
++ * /dev/tspdrv via the TSPDRV_* ioctls. There is no
++ * /sys/class/timed_output/vibrator/enable shim on this kernel, so the
++ * stock sysfs implementation can never vibrate.
++ *
++ * cm-12.1 call chain (verified in sources):
++ *   VibratorService (system_server JNI)
++ *     -> vibrator_on()/vibrator_off() from libhardware_legacy
++ *     -> this file
++ * The hw HAL modules in /system/lib/hw (vibrator.default.so etc.) are
++ * NOT used by the framework on 5.1.
++ */
++
+ #include <hardware_legacy/vibrator.h>
+ #include "qemu.h"
+ 
+@@ -20,8 +36,16 @@
+ #include <unistd.h>
+ #include <fcntl.h>
+ #include <errno.h>
++#include <sys/ioctl.h>
++
++#define IMM_VIBE_DEVICE "/dev/tspdrv"
+ 
+-#define THE_DEVICE "/sys/class/timed_output/vibrator/enable"
++#define TSPDRV_MAGIC_NUMBER                 0x494D4D52
++
++#define TSPDRV_STOP_KERNEL_TIMER            _IO(TSPDRV_MAGIC_NUMBER & 0xFF, 1)
++#define TSPDRV_ENABLE_AMP                   _IO(TSPDRV_MAGIC_NUMBER & 0xFF, 3)
++#define TSPDRV_DISABLE_AMP                  _IO(TSPDRV_MAGIC_NUMBER & 0xFF, 4)
++#define TSPDRV_ENABLE_TIMED_AMP             _IO(TSPDRV_MAGIC_NUMBER & 0xFF, 6)
+ 
+ int vibrator_exists()
+ {
+@@ -33,7 +57,7 @@ int vibrator_exists()
+     }
+ #endif
+ 
+-    fd = open(THE_DEVICE, O_RDWR);
++    fd = open(IMM_VIBE_DEVICE, O_RDWR);
+     if(fd < 0)
+         return 0;
+     close(fd);
+@@ -42,8 +66,8 @@ int vibrator_exists()
+ 
+ static int sendit(int timeout_ms)
+ {
+-    int nwr, ret, fd;
+-    char value[20];
++    int fd, res;
++    int timer = timeout_ms;
+ 
+ #ifdef QEMU_HARDWARE
+     if (qemu_check()) {
+@@ -51,16 +75,19 @@ static int sendit(int timeout_ms)
+     }
+ #endif
+ 
+-    fd = open(THE_DEVICE, O_RDWR);
++    fd = open(IMM_VIBE_DEVICE, O_RDWR);
+     if(fd < 0)
+         return errno;
+ 
+-    nwr = sprintf(value, "%d\n", timeout_ms);
+-    ret = write(fd, value, nwr);
++    if (timeout_ms <= 0) {
++        res = ioctl(fd, TSPDRV_DISABLE_AMP, NULL);
++    } else {
++        res = ioctl(fd, TSPDRV_ENABLE_TIMED_AMP, &timer);
++    }
+ 
+     close(fd);
+ 
+-    return (ret == nwr) ? 0 : -1;
++    return ( res ? -1 : 0 );
+ }
+ 
+ int vibrator_on(int timeout_ms)

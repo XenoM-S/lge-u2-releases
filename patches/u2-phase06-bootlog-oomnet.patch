@@ -1,0 +1,43 @@
+--- a/device/lge/u2-common/init.u2.rc
++++ b/device/lge/u2-common/init.u2.rc
+@@ -28,6 +28,22 @@
+     symlink /storage/sdcard1 /emmc
+     symlink /storage/sdcard1 /mnt/emmc
+ 
++    # Phase 0.6 OOM safety net (2026-11-25) - see docs/PHASE0_BOOT_TEST.md:
++    # cm-12.1 init.rc pins init and everything it forks afterwards at
++    # oom_score_adj=-1000 ("on early-init"). Before AMS/lmkd exist every task is
++    # therefore unkillable and any memory squeeze ends in the phase-0 panic
++    # "Out of memory and no killable processes...". -900 keeps early daemons
++    # heavily protected yet killable, and the kernel lowmemorykiller gets
++    # working thresholds below; lmkd/AMS rewrite both once system_server is up.
++    # Runs in "on init", i.e. before mount_all queues class_start main, so
++    # zygote (and its patchoat child) inherit the safer value.
++    # Kernel 3.0 LMK uses either "adj" or "min_adj" as parameter name:
++    # write both; a failed write on a nonexistent node is harmless.
++    write /proc/1/oom_score_adj -900
++    write /sys/module/lowmemorykiller/parameters/adj -900,-900,-900,-900,-900,-900
++    write /sys/module/lowmemorykiller/parameters/min_adj -900,-900,-900,-900,-900,-900
++    # minfree in 4 KiB pages: 18 / 22.5 / 27 / 31.5 / 36 / 45 MB
++    write /sys/module/lowmemorykiller/parameters/minfree 4608,5760,6912,8064,9216,11520
+ 
+ on fs
+     mount_all ./fstab.u2
+@@ -412,3 +428,17 @@
+     user root
+     group root
+     oneshot
++
++# Phase 0.6 boot bring-up log capture (2026-11-25) - see docs/PHASE0_BOOT_TEST.md:
++# writes every logcat buffer to /data/boot2.log from the moment logd is up.
++# Works even when adb is unauthorized or USB is dead; appends across boots
++# (threadtime timestamps delimit attempts). Remove once boot is stable - the
++# file grows unboundedly while running.
++service bootlog /system/bin/logcat -b main -b system -b crash -b radio -b events \
++    -v threadtime -f /data/boot2.log
++    disabled
++    user root
++    group root log
++
++on property:init.svc.logd=running
++    start bootlog
