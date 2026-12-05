@@ -1,4 +1,4 @@
-# Lineage 12.1 (Android 5.1.1) for the LG Optimus L9 family (u2)
+# CyanogenMod 12.1 (Android 5.1.1) for the LG Optimus L9 family (u2)
 
 Unofficial, community builds of Android 5.1.1 (CyanogenMod 12.1 base, built
 from the LineageOS-maintained `cm-12.1` manifest branches) for the LG Optimus
@@ -36,6 +36,7 @@ you need are pinned in
 
 | Component | Repository |
 | --------- | ---------- |
+| Android Manifest | [CM-12.1] (https://github.com/LineageOS/android/tree/cm-12.1)
 | Device trees | [p760](https://github.com/XenoM-S/android_device_lge_p760) · [p765](https://github.com/XenoM-S/android_device_lge_p765) · [p768](https://github.com/XenoM-S/android_device_lge_p768) · [p769](https://github.com/XenoM-S/android_device_lge_p769) |
 | Shared device layer | [android_device_lge_u2-common](https://github.com/XenoM-S/android_device_lge_u2-common) |
 | Kernel | [lge-kernel-omap4](https://github.com/XenoM-S/lge-kernel-omap4) |
